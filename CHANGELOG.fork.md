@@ -3,6 +3,10 @@
 Unofficial fork of [km4ack/73Linux](https://github.com/km4ack/73Linux) 4.1.13.
 First line of `changelog` is `version=4.1.14` so 73.sh can read a version string.
 
+## Unreleased
+
+- **CHIRP** — Find the latest release through GitHub's `releases/latest` redirect, build the download filename from the release tag without duplicating `next-`, and stop before installing if the download fails or has the wrong architecture.
+
 ## 4.1.14 — 2026-09-04
 
 ### Why this fork exists
