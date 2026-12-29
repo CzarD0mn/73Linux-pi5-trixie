@@ -9,18 +9,57 @@ localVer=0
 INSTALL(){
 	cd ${BAPSRC} || return
 	sudo apt install -y libfuse2t64 fuse3 || sudo apt install -y libfuse2 fuse3
-	CHIRPDATE=$(curl -s https://github.com/goldstar611/chirp-appimage | grep "releases/tag/" | sed 's|.*releases/tag/||;s|">||')
+	# The repository home page no longer lists the latest release tag.
+	latest=$(curl -fsSL --connect-timeout 20 --max-time 30 -o /dev/null \
+		-w '%{url_effective}' https://github.com/goldstar611/chirp-appimage/releases/latest) || {
+		echo "ERROR: could not find the latest CHIRP release"
+		return 1
+	}
+	prefix="https://github.com/goldstar611/chirp-appimage/releases/tag/"
+	case "$latest" in
+		"${prefix}"?*) CHIRPDATE=${latest#"$prefix"} ;;
+		*) echo "ERROR: unexpected CHIRP release URL: $latest"; return 1 ;;
+	esac
+	case "$CHIRPDATE" in
+		''|*[!A-Za-z0-9._-]*) echo "ERROR: unexpected CHIRP tag '$CHIRPDATE'"; return 1 ;;
+	esac
 
-	if [ `getconf LONG_BIT` = '32' ]; then
-	LINK="https://github.com/goldstar611/chirp-appimage/releases/download/$CHIRPDATE/Chirp-next-$CHIRPDATE-armhf.AppImage"
+	if [ "$(getconf LONG_BIT)" = '32' ]; then
+		ARCH=armhf
 	else
-	LINK="https://github.com/goldstar611/chirp-appimage/releases/download/$CHIRPDATE/Chirp-next-$CHIRPDATE-aarch64.AppImage"
+		ARCH=aarch64
 	fi
-
-	wget --tries 2 --connect-timeout=60 $LINK
-	CHIRP=$(ls | grep Chirp-next)
-	sudo mv $CHIRP /usr/local/bin/chirp
-	sudo chmod +x /usr/local/bin/chirp
+	# Release tags include "next-"; newer asset names reuse that prefix once.
+	ASSET="Chirp-next-${CHIRPDATE#next-}-${ARCH}.AppImage"
+	LINK="https://github.com/goldstar611/chirp-appimage/releases/download/${CHIRPDATE}/${ASSET}"
+	download=$(mktemp "${BAPSRC}/.chirp-download.XXXXXX") || return 1
+	if ! wget --tries 2 --connect-timeout=60 -O "$download" "$LINK"; then
+		echo "ERROR: could not download CHIRP"
+		rm -f "$download"
+		return 1
+	fi
+	magic=$(od -An -tx1 -N4 "$download" | tr -d ' \n')
+	expected=0201
+	if [ "$ARCH" = armhf ]; then
+		expected=0101
+	fi
+	elfclass=$(od -An -tx1 -j4 -N2 "$download" | tr -d ' \n')
+	machine=$(od -An -tx1 -j18 -N2 "$download" | tr -d ' \n')
+	if [ "$ARCH" = armhf ]; then
+		expected_machine=2800
+	else
+		expected_machine=b700
+	fi
+	if [ "$magic" != 7f454c46 ] || [ "$elfclass" != "$expected" ] || [ "$machine" != "$expected_machine" ]; then
+		echo "ERROR: downloaded CHIRP file is not a valid ${ARCH} executable"
+		rm -f "$download"
+		return 1
+	fi
+	if ! sudo install -m 0755 "$download" /usr/local/bin/chirp; then
+		rm -f "$download"
+		return 1
+	fi
+	rm -f "$download"
 
 cat >chirp.desktop <<EOF
 [Desktop Entry]
